@@ -1,76 +1,109 @@
 const express = require('express');
+const mongoose = require('mongoose');
+const { body, param, query } = require('express-validator');
 const Bet = require('../models/Bet');
 const User = require('../models/User');
-const Game = require('../models/Game');
 const auth = require('../middleware/auth');
+const requireRole = require('../middleware/requireRole');
+const validate = require('../middleware/validate');
+const { AppError, asyncHandler } = require('../utils/errors');
+const { placeBet } = require('../services/gameService');
 
 const router = express.Router();
 
-// Place bet
-router.post('/place', auth, async (req, res) => {
-  try {
-    const { gameId, betType, number, amount } = req.body;
-    const playerId = req.user.userId;
+const validateBetBody = [
+  body('gameId').isMongoId().withMessage('Game ID is invalid.'),
+  body('betType').isString().withMessage('Bet type is required.'),
+  body('number').isString().trim().withMessage('Number must be a string, e.g. "5" or "57".'),
+  body('amount').isInt({ min: 1 }).withMessage('Amount must be a positive whole number of points.').toInt(),
+  validate,
+];
 
-    // Validate game
-    const game = await Game.findById(gameId);
-    if (!game || game.status !== 'active') {
-      return res.status(400).json({ success: false, message: 'Game not active' });
-    }
+const placeBetHandler = asyncHandler(async (req, res) => {
+  const { gameId, betType, number, amount } = req.body;
+  const { bet, balance } = await placeBet({
+    playerId: req.user.userId,
+    agentId: req.user.agentId,
+    gameId,
+    betType,
+    number,
+    amount,
+  });
 
-    // Validate amount
-    if (amount < game.minBet || amount > game.maxBet) {
-      return res.status(400).json({ success: false, message: 'Invalid bet amount' });
-    }
-
-    // Check wallet balance
-    const player = await User.findById(playerId);
-    if (player.wallet.balance < amount) {
-      return res.status(400).json({ success: false, message: 'Insufficient balance' });
-    }
-
-    // Deduct from wallet
-    player.wallet.balance -= amount;
-    await player.save();
-
-    // Create bet
-    const betId = `BET_${Date.now()}`;
-    const bet = new Bet({
-      betId,
-      gameId,
-      playerId,
-      betType,
-      number,
-      amount,
-    });
-
-    await bet.save();
-
-    // Update game stats
-    game.totalBets += 1;
-    game.totalAmount += amount;
-    await game.save();
-
-    res.status(201).json({
-      success: true,
-      message: 'Bet placed successfully',
-      bet,
-    });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
+  res.status(201).json({
+    success: true,
+    message: 'Bet placed successfully',
+    bet,
+    wallet: { balance },
+  });
 });
 
-// Get player bets
-router.get('/player/:playerId', auth, async (req, res) => {
-  try {
-    const bets = await Bet.find({ playerId: req.params.playerId })
-      .populate('gameId')
-      .sort({ createdAt: -1 });
-    res.json({ success: true, bets });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+// Place bet (players only). POST /api/bets/place is kept for existing clients.
+router.post('/', auth, requireRole('player'), validateBetBody, placeBetHandler);
+router.post('/place', auth, requireRole('player'), validateBetBody, placeBetHandler);
+
+const listQuery = [
+  query('page').optional().isInt({ min: 1 }).toInt(),
+  query('limit').optional().isInt({ min: 1, max: 100 }).toInt(),
+  query('status').optional().isIn(['pending', 'won', 'lost', 'cancelled']),
+  query('gameId').optional().isMongoId().withMessage('Game ID is invalid.'),
+  validate,
+];
+
+async function listBets(filter, req) {
+  const page = req.query.page || 1;
+  const limit = req.query.limit || 20;
+  if (req.query.status) filter.status = req.query.status;
+  if (req.query.gameId) filter.gameId = new mongoose.Types.ObjectId(req.query.gameId);
+  const [total, bets] = await Promise.all([
+    Bet.countDocuments(filter),
+    Bet.find(filter)
+      .populate('gameId', 'gameName status result closingTime')
+      .sort({ createdAt: -1, _id: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+  ]);
+  return { bets, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
+}
+
+// The caller's own totals: counts by status, points staked and points won.
+router.get('/me/stats', auth, asyncHandler(async (req, res) => {
+  const rows = await Bet.aggregate([
+    { $match: { playerId: new mongoose.Types.ObjectId(req.user.userId) } },
+    { $group: { _id: '$status', count: { $sum: 1 }, staked: { $sum: '$amount' }, winnings: { $sum: '$winnings' } } },
+  ]);
+  const stats = {
+    total: 0, pending: 0, won: 0, lost: 0, cancelled: 0, staked: 0, winnings: 0,
+  };
+  rows.forEach((r) => {
+    stats[r._id] = r.count;
+    stats.total += r.count;
+    if (r._id !== 'cancelled') stats.staked += r.staked;
+    if (r._id === 'won') stats.winnings += r.winnings;
+  });
+  const settled = stats.won + stats.lost;
+  stats.winRate = settled ? stats.won / settled : 0;
+  res.json({ success: true, stats });
+}));
+
+// The caller's own bets.
+router.get('/me', auth, listQuery, asyncHandler(async (req, res) => {
+  res.json({ success: true, ...(await listBets({ playerId: req.user.userId }, req)) });
+}));
+
+// A specific player's bets: the player themself, their agent, or an admin.
+router.get('/player/:playerId', auth, [param('playerId').isMongoId().withMessage('Player ID is invalid.'), ...listQuery], asyncHandler(async (req, res) => {
+  const { playerId } = req.params;
+  const { role, userId } = req.user;
+
+  if (role !== 'admin' && playerId !== userId) {
+    const isAgentOfPlayer = role === 'agent'
+      && await User.exists({ _id: playerId, agentId: userId });
+    if (!isAgentOfPlayer) throw new AppError(403, 'You do not have access to this resource.');
   }
-});
+
+  res.json({ success: true, ...(await listBets({ playerId }, req)) });
+}));
 
 module.exports = router;

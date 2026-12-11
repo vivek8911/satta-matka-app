@@ -1,0 +1,9 @@
+{
+  "appId": "com.matkapoints.app",
+  "appName": "Matka Points",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

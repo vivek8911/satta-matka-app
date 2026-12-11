@@ -1,0 +1,59 @@
+services:
+  # Public JSON API and persistent application data (MongoDB Atlas is configured
+  # as a private Render environment variable during Blueprint creation).
+  - type: web
+    name: satta-matka-api
+    runtime: node
+    rootDir: backend
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: IMAGE_STORAGE
+        value: database
+      - key: JWT_SECRET
+        generateValue: true
+      - key: MONGO_URI
+        sync: false
+      - key: CORS_ORIGINS
+        value: https://satta-matka-player.onrender.com,https://satta-matka-admin.onrender.com
+      - key: TRUST_PROXY
+        value: "2"
+
+  # Player app. The API URL and separate admin app URL match the service names
+  # below; if Render reports a name conflict, update these build variables and
+  # CORS_ORIGINS to match the URLs it assigns.
+  - type: web
+    runtime: static
+    name: satta-matka-player
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_BASE
+        value: https://satta-matka-api.onrender.com
+      - key: VITE_ADMIN_URL
+        value: https://satta-matka-admin.onrender.com
+      - key: VITE_SITE_URL
+        value: https://satta-matka-player.onrender.com
+
+  # Independent admin portal on its own origin.
+  - type: web
+    runtime: static
+    name: satta-matka-admin
+    rootDir: frontend
+    buildCommand: npm ci && npm run build:admin
+    staticPublishPath: dist-admin
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /admin-portal.html
+    envVars:
+      - key: VITE_API_BASE
+        value: https://satta-matka-api.onrender.com

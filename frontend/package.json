@@ -1,0 +1,30 @@
+{
+  "name": "satta-matka-frontend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "vite",
+    "dev:admin": "vite --config vite.admin.config.js",
+    "build": "vite build",
+    "build:admin": "vite build --config vite.admin.config.js",
+    "preview": "vite preview",
+    "apk": "node scripts/build-apk.mjs",
+    "cap:sync": "vite build --mode android && cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/core": "^9.1.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^7.18.7"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.1.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^5.4.11"
+  }
+}

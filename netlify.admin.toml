@@ -1,0 +1,11 @@
+[build]
+  base = "frontend"
+  command = "npm run build:admin"
+  publish = "dist-admin"
+
+# Configure VITE_API_BASE in this Netlify site's environment to point at the
+# backend API. Add this site's HTTPS origin to backend CORS_ORIGINS as well.
+[[redirects]]
+  from = "/*"
+  to = "/admin-portal.html"
+  status = 200

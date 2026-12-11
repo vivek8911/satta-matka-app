@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Secrets - never commit real environment files
+.env
+.env.*
+!.env.example
+
+# Build output
+dist/
+frontend/dist-admin/
+coverage/
+
+# OS / editor
+.DS_Store
+__MACOSX/
+
+# Uploaded images (banner image store)
+backend/uploads/
+.mongo-data/
+
+# Android app build settings (public URL only, no secrets)
+!frontend/.env.android
+# Built APK (rebuild with: cd frontend && npm run apk)
+frontend/public/downloads/*.apk

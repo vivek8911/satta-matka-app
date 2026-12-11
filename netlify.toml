@@ -1,0 +1,18 @@
+[build]
+  base = "frontend"
+  command = "npm run build"
+  publish = "dist"
+
+# Forward API calls to the backend, so the browser only talks to one origin
+# (no CORS setup needed). Replace the URL with your Render backend's URL.
+[[redirects]]
+  from = "/api/*"
+  to = "https://YOUR-BACKEND.onrender.com/api/:splat"
+  status = 200
+  force = true
+
+# Single-page app: let React Router handle every other path (/admin, /register, ...).
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
