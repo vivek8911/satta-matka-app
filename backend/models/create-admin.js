@@ -29,7 +29,7 @@ async function main() {
     }
 
     await mongoose.connect(
-      process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/satta-matka'
+      process.env.MONGO_URI || 'mongodb+srv://satta_app:7fpQfzFCvl8PTcli@cluster0.ajy5kzi.mongodb.net/'
     );
 
     const existing = await User.findOne({
